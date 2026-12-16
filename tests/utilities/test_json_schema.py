@@ -281,6 +281,68 @@ class TestDereferenceRefs:
         assert country["default"] == "US"
         assert "$defs" not in result
 
+    def test_dereferences_refs_in_sibling_keywords(self):
+        """A $ref inside a sibling keyword resolves before $defs is removed (#7165)."""
+        schema = {
+            "$defs": {
+                "Base": {"type": "object", "properties": {"id": {"type": "string"}}},
+                "Tag": {"type": "string", "enum": ["a", "b"]},
+            },
+            "type": "object",
+            "properties": {
+                "item": {
+                    "$ref": "#/$defs/Base",
+                    "additionalProperties": {"$ref": "#/$defs/Tag"},
+                }
+            },
+        }
+        result = dereference_refs(schema)
+
+        assert "$defs" not in result
+        assert result["properties"]["item"]["additionalProperties"] == {
+            "type": "string",
+            "enum": ["a", "b"],
+        }
+
+    def test_preserves_nested_siblings_under_definitions(self):
+        """Draft-07 #/definitions refs keep nested sibling keywords (#7165)."""
+        schema = {
+            "definitions": {
+                "Country": {"type": "string", "enum": ["US", "UK"]},
+                "Address": {
+                    "type": "object",
+                    "properties": {
+                        "country": {
+                            "$ref": "#/definitions/Country",
+                            "default": "US",
+                        }
+                    },
+                },
+            },
+            "type": "object",
+            "properties": {"home": {"$ref": "#/definitions/Address"}},
+        }
+        result = dereference_refs(schema)
+
+        country = result["properties"]["home"]["properties"]["country"]
+        assert country["default"] == "US"
+        assert country["enum"] == ["US", "UK"]
+
+    def test_tab_pointer_uses_url_normalized_target(self):
+        """jsonref normalizes tabs, so sibling merge follows the same target (#7165)."""
+        schema = {
+            "type": "object",
+            "properties": {"value": {"$ref": "#/definitions/B\t"}},
+            "definitions": {
+                "B": {"$ref": "#/definitions/Int"},
+                "Int": {"type": "integer"},
+                "B\t": {"$ref": "#/definitions/Int", "maximum": 10},
+            },
+        }
+        result = dereference_refs(schema)
+
+        assert result["properties"]["value"] == {"type": "integer"}
+
     def test_strips_discriminator_mapping_after_inlining(self):
         """Discriminator.mapping refs dangle after $defs are inlined (#3679)."""
         schema = {

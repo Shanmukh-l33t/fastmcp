@@ -486,6 +486,9 @@ def _dereference_refs(schema: dict[str, Any]) -> dict[str, Any]:
         needs_merge = _needs_ref_merge(schema)
         if needs_merge:
             dereferenced = _merge_ref_siblings(schema, dereferenced, schema)
+            # Sibling values are copied from the original schema after jsonref
+            # ran, so local refs inside them are still unresolved.
+            dereferenced = replace_refs(dereferenced, proxies=False, lazy_load=False)
         # A boolean schema is valid JSON Schema (`true` accepts every
         # instance, `false` rejects every instance), so a root $ref can
         # resolve to a non-dict value. jsonref then replaces the whole
@@ -562,15 +565,17 @@ def _merge_ref_siblings(
             # Prevent infinite recursion on circular references.
             if (
                 isinstance(ref, str)
-                and ref.startswith("#/$defs/")
+                and ref.startswith("#")
                 and ref not in visited
+                and not any(character in ref for character in "\t\r\n")
             ):
-                dereferenced = _merge_ref_siblings(
-                    _resolve_local_ref(schema, ref),
-                    dereferenced,
-                    schema,
-                    visited | {ref},
-                )
+                try:
+                    target = _resolve_local_ref(schema, ref)
+                    dereferenced = _merge_ref_siblings(
+                        target, dereferenced, schema, visited | {ref}
+                    )
+                except _CannotInline:
+                    pass
 
             if siblings:
                 # Merge local siblings, which take precedence
