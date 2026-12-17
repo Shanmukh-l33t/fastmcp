@@ -200,7 +200,7 @@ def get_users() -> ResourceResult:
 
 **`meta`** - Optional metadata dictionary that will be included in the MCP response's `meta` field. Use this for runtime metadata like Content Security Policy headers, caching hints, or other client-specific data.
 
-For simple cases, you can pass `str` or `bytes` directly to `ResourceResult`:
+For simple cases, you can pass `str` or `bytes` directly to `ResourceResult`. On a resource or template that declares a `mime_type`, the wrapped content inherits it; without a declared `mime_type`, string content defaults to `"text/plain"` and binary content to `"application/octet-stream"`:
 
 ```python
 return ResourceResult("plain text")           # auto-converts to ResourceContent
@@ -209,7 +209,7 @@ return ResourceResult(b"\x00\x01\x02")         # binary content
 
 <Card title="ResourceResult">
 <ParamField body="contents" type="str | bytes | list[ResourceContent]" required>
-  Content to return. Strings and bytes are wrapped in a single `ResourceContent`. Use a list of `ResourceContent` for multiple items or custom MIME types.
+  Content to return. Strings and bytes are wrapped in a single `ResourceContent` that inherits the resource's declared `mime_type`. Use a list of `ResourceContent` for multiple items or custom MIME types.
 </ParamField>
 <ParamField body="meta" type="dict[str, Any] | None">
   Result-level metadata, included in the MCP response's `_meta` field.

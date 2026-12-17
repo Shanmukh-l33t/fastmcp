@@ -9,7 +9,7 @@ from mcp.types import TextResourceContents
 from pydantic import BaseModel, Field
 
 from fastmcp import Client, Context, FastMCP
-from fastmcp.resources import ResourceContent, ResourceTemplate
+from fastmcp.resources import ResourceContent, ResourceResult, ResourceTemplate
 from fastmcp.resources.function_resource import FunctionResource
 from fastmcp.resources.template import (
     build_regex,
@@ -1622,6 +1622,19 @@ class TestTemplateMimeType:
             read = await client.read_resource("data://item/7")
 
         assert listed[0].mime_type == read[0].mime_type == "text/csv"
+
+    async def test_bare_resource_result_inherits_template_mime_type(self):
+        """A ResourceResult wraps bare content under the template's mime_type."""
+        mcp = FastMCP()
+
+        @mcp.resource("data://cached/{id}", mime_type="text/csv")
+        def cached(id: str) -> ResourceResult:
+            return ResourceResult(f"id\n{id}", ttl_ms=0)
+
+        async with Client(mcp) as client:
+            [read] = await client.read_resource("data://cached/1")
+
+        assert read.mime_type == "text/csv"
 
     async def test_json_native_return_matches_concrete_resource(self):
         """A dict return behaves the same for templates and concrete resources."""

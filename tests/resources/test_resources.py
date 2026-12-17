@@ -371,6 +371,110 @@ class TestResourceConvertResult:
         assert result.contents[0].content == "hello world"
 
 
+class TestResourceResultDeclaredMimeType:
+    """A ResourceResult passes through with the component's declared MIME type."""
+
+    async def test_bare_str_inherits_declared_mime_type(self):
+        """A ResourceResult wrapping a bare str serves the declared mime_type."""
+        mcp = FastMCP()
+
+        @mcp.resource("report://cached", mime_type="text/csv")
+        def cached() -> ResourceResult:
+            return ResourceResult("a,b\n1,2\n", ttl_ms=60_000)
+
+        async with Client(mcp) as client:
+            listed = await client.list_resources()
+            [read] = await client.read_resource("report://cached")
+
+        assert listed[0].mime_type == "text/csv"
+        assert read.mime_type == "text/csv"
+
+    async def test_bare_bytes_inherits_declared_mime_type(self):
+        """A ResourceResult wrapping bare bytes serves the declared mime_type."""
+        mcp = FastMCP()
+
+        @mcp.resource("img://logo", mime_type="image/png")
+        def logo() -> ResourceResult:
+            return ResourceResult(b"\x89PNG", ttl_ms=60_000)
+
+        async with Client(mcp) as client:
+            [read] = await client.read_resource("img://logo")
+
+        assert read.mime_type == "image/png"
+
+    async def test_explicit_content_keeps_own_mime_type(self):
+        """Explicit ResourceContent items keep their own MIME types."""
+        mcp = FastMCP()
+
+        @mcp.resource("report://explicit", mime_type="text/csv")
+        def explicit() -> ResourceResult:
+            return ResourceResult(
+                [ResourceContent("a,b\n1,2\n", mime_type="text/markdown")],
+                ttl_ms=60_000,
+            )
+
+        async with Client(mcp) as client:
+            [read] = await client.read_resource("report://explicit")
+
+        assert read.mime_type == "text/markdown"
+
+    async def test_explicit_content_default_keeps_own_mime_type(self):
+        """An explicit ResourceContent with no mime_type keeps its default."""
+        mcp = FastMCP()
+
+        @mcp.resource("report://explicit-default", mime_type="text/csv")
+        def explicit_default() -> ResourceResult:
+            return ResourceResult([ResourceContent("plain")], ttl_ms=60_000)
+
+        async with Client(mcp) as client:
+            [read] = await client.read_resource("report://explicit-default")
+
+        assert read.mime_type == "text/plain"
+
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [("plain", "text/plain"), (b"\x00\x01", "application/octet-stream")],
+    )
+    async def test_default_used_when_component_declares_none(
+        self, payload: str | bytes, expected: str
+    ):
+        """Without a declared mime_type, bare content uses the default."""
+        mcp = FastMCP()
+
+        @mcp.resource("data://default")
+        def default() -> ResourceResult:
+            return ResourceResult(payload, ttl_ms=60_000)
+
+        async with Client(mcp) as client:
+            [read] = await client.read_resource("data://default")
+
+        assert read.mime_type == expected
+
+    def test_passthrough_preserves_result_fields(self):
+        """Rewriting the MIME type keeps meta, ttl_ms, and cache_scope."""
+
+        def fn() -> str:
+            return "test"
+
+        resource = FunctionResource(
+            uri=AnyUrl("test://test"),
+            name="test",
+            fn=fn,
+            mime_type="text/csv",
+        )
+        original = ResourceResult(
+            "a,b\n1,2\n",
+            meta={"original": True},
+            ttl_ms=60_000,
+            cache_scope="public",
+        )
+        result = resource.convert_result(original)
+        assert result.contents[0].mime_type == "text/csv"
+        assert result.meta == {"original": True}
+        assert result.ttl_ms == 60_000
+        assert result.cache_scope == "public"
+
+
 class TestResourceMetaPropagation:
     """Test that meta is properly propagated through the full MCP flow."""
 

@@ -155,6 +155,7 @@ class ResourceResult(pydantic.BaseModel):
     meta: dict[str, Any] | None = None
     ttl_ms: int | None = Field(default=None, ge=0)
     cache_scope: CacheScope | None = None
+    _bare_contents: bool = pydantic.PrivateAttr(default=False)
 
     def __init__(
         self,
@@ -179,6 +180,7 @@ class ResourceResult(pydantic.BaseModel):
             ttl_ms=ttl_ms,
             cache_scope=cache_scope,
         )
+        self._bare_contents = isinstance(contents, (str, bytes))
 
     @staticmethod
     def _normalize_contents(
@@ -271,7 +273,9 @@ def convert_raw_to_resource_result(
 
     Shared by `Resource` and `ResourceTemplate` so both honor the MIME type
     the component declares in listings. A component that advertises
-    `text/csv` must not serve `text/plain` on read.
+    `text/csv` must not serve `text/plain` on read. A `ResourceResult` built
+    from a bare `str` or `bytes` inherits the declared MIME type; explicit
+    `ResourceContent` items keep their own.
 
     Args:
         raw_value: The value returned by the user's function.
@@ -281,6 +285,24 @@ def convert_raw_to_resource_result(
             it is merged into every item, with item-level keys taking precedence.
     """
     if isinstance(raw_value, ResourceResult):
+        # A ResourceResult built from a bare str/bytes carries a default MIME
+        # type; apply the component's declared type instead. Explicit
+        # ResourceContent items keep their own type.
+        if (
+            raw_value._bare_contents
+            and mime_type
+            and mime_type != "text/plain"
+            and raw_value.contents[0].mime_type != mime_type
+        ):
+            return raw_value.model_copy(
+                update={
+                    "contents": [
+                        raw_value.contents[0].model_copy(
+                            update={"mime_type": mime_type}
+                        )
+                    ]
+                }
+            )
         return raw_value
 
     if isinstance(raw_value, mcp_types.InputRequiredResult):
