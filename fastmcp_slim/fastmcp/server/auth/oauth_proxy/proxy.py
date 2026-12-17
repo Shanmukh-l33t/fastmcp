@@ -2841,6 +2841,7 @@ class OAuthProxy(OAuthProvider, ConsentMixin):
                             provider=self,
                             cimd_manager=self._cimd_manager,
                             token_endpoint_url=token_endpoint_url,
+                            issuer_url=str(self.issuer_url),
                         )
                     )
                 else:

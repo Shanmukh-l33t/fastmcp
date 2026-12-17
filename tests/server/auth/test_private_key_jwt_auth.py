@@ -28,6 +28,13 @@ class AssertionOverrides(TypedDict, total=False):
 def token_client(
     rsa_key_pair: RSAKeyPair, request: pytest.FixtureRequest
 ) -> Iterator[TestClient]:
+    options = getattr(request, "param", "private_key_jwt")
+    if isinstance(options, dict):
+        auth_method = options.get("token_endpoint_auth_method", "private_key_jwt")
+        issuer_url = options.get("issuer_url")
+    else:
+        auth_method = options
+        issuer_url = None
     proxy = OAuthProxy(
         upstream_authorization_endpoint="https://idp.example.com/authorize",
         upstream_token_endpoint="https://idp.example.com/token",
@@ -35,11 +42,12 @@ def token_client(
         upstream_client_secret="upstream-secret",
         token_verifier=StaticTokenVerifier(tokens={}),
         base_url="https://mcp.example.com",
+        issuer_url=issuer_url,
     )
     document = CIMDDocument(
         client_id=CLIENT_ID,
         redirect_uris=["http://localhost/callback"],
-        token_endpoint_auth_method=getattr(request, "param", "private_key_jwt"),
+        token_endpoint_auth_method=auth_method,
         grant_types=["authorization_code", "refresh_token"],
         jwks={"keys": [RSAKey.import_key(rsa_key_pair.public_key).as_dict()]},
     )
@@ -78,6 +86,46 @@ def form(token: str, include_client_id: bool = False) -> dict[str, str]:
     if include_client_id:
         result["client_id"] = CLIENT_ID
     return result
+
+
+@pytest.mark.parametrize("include_client_id", [False, True])
+def test_issuer_audience_is_accepted(
+    token_client: TestClient, rsa_key_pair: RSAKeyPair, include_client_id: bool
+):
+    audience = "https://mcp.example.com/"
+    data = form(assertion(rsa_key_pair, audience=audience), include_client_id)
+    response = token_client.post("/token", data=data)
+    # Authentication succeeded; the nonexistent refresh token fails later.
+    assert response.status_code == 401
+    assert response.json()["error"] == "invalid_grant", response.text
+
+
+@pytest.mark.parametrize(
+    "token_client", [{"issuer_url": "https://auth.example.com"}], indirect=True
+)
+@pytest.mark.parametrize(
+    "audience",
+    [TOKEN_ENDPOINT, "https://auth.example.com/"],
+)
+def test_configured_issuer_and_token_endpoint_audiences_are_accepted(
+    token_client: TestClient, rsa_key_pair: RSAKeyPair, audience: str
+):
+    data = form(assertion(rsa_key_pair, audience=audience))
+    response = token_client.post("/token", data=data)
+    assert response.status_code == 401
+    assert response.json()["error"] == "invalid_grant", response.text
+
+
+@pytest.mark.parametrize(
+    "token_client", [{"issuer_url": "https://auth.example.com"}], indirect=True
+)
+def test_wrong_audience_with_configured_issuer_is_rejected(
+    token_client: TestClient, rsa_key_pair: RSAKeyPair
+):
+    data = form(assertion(rsa_key_pair, audience="https://other.example.com/"))
+    response = token_client.post("/token", data=data)
+    assert response.status_code == 401
+    assert response.json()["error"] == "invalid_client"
 
 
 @pytest.mark.parametrize("include_client_id", [False, True])

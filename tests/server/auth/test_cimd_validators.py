@@ -845,6 +845,7 @@ class TestCIMDClientManagerValidatePrivateKeyJwt:
             "https://example.com/client.json",
             "https://oauth.example.com/token",
             cimd_doc,
+            None,
         )
 
 
